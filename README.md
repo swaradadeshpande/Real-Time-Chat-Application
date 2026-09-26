@@ -20,6 +20,7 @@ non-blocking channels) and benchmarks it against this version.
 | DBMS — indexing | composite index `(room_id, created_at)` backs the recent-history query; see `MessageDao.recentMessages` |
 | DBMS — transactions | `RoomDao.joinRoom` wraps the "add member + stamp last_seen" logic in an explicit commit/rollback transaction |
 | DBMS — concurrency control | `UserDao`/`RoomDao` find-or-create handles the race between two threads inserting the same new row, via the UNIQUE constraint and a catch-and-retry |
+| Browser networking | `WebSocketBridge.java` — a from-scratch RFC 6455 WebSocket handshake (SHA-1 + Base64 accept key) and frame parser/writer, with no WebSocket library |
 
 ## Architecture
 
@@ -56,6 +57,19 @@ non-blocking channels) and benchmarks it against this version.
                     ┌───────────┐
                     │   MySQL   │  users, rooms, memberships, messages
                     └───────────┘
+```
+
+Optionally, a browser talks to the same server through a small adapter that
+translates WebSocket frames to and from the raw TCP protocol above — see
+[Web UI](#web-ui).
+
+```
+  Browser              WebSocketBridge                ChatServer
+┌──────────┐  WebSocket   ┌──────────────┐   raw TCP    ┌──────────┐
+│  app.js  │◄────────────►│ handshake +  │◄────────────►│  (same   │
+│          │   text frames│ frame        │  Frame.java  │  server  │
+└──────────┘              │ translation  │              │  as above)│
+                           └──────────────┘              └──────────┘
 ```
 
 ## Tech stack
@@ -165,6 +179,68 @@ frame is `|`-delimited text.
 | End of history batch | `HISTORY_END\|<room>\|<count>` |
 | Presence notice | `SYSTEM\|<text>` |
 
+## Web UI
+
+A browser can't open the raw TCP socket `ChatServer` speaks on — sockets
+below the WebSocket API aren't reachable from JavaScript at all. `WebSocketBridge`
+solves that with a small adapter process: it terminates a WebSocket
+connection from the browser, and relays the exact same `|`-delimited
+protocol text over a plain TCP connection to `ChatServer`, using the same
+`Frame` class the terminal client uses. It has no chat logic of its own —
+it doesn't know what `LOGIN` or `JOIN` mean, it just moves text between two
+transports. `ChatServer` remains the actual project; the bridge and the UI
+are presentation on top of it.
+
+**Running it** (in addition to the server from the steps above):
+
+```bash
+java -cp target/chat-app.jar com.chatapp.bridge.WebSocketBridge
+```
+
+No extra build step — `mvn package` already bundles the bridge class and
+the UI files (`index.html`, `style.css`, `app.js`, under
+`src/main/resources/web/`) into the same jar. Then open:
+
+```
+http://localhost:8081
+```
+
+Configuration (env vars, defaults shown — the defaults already match
+`ChatServer`'s own defaults, so you usually won't need to set these):
+
+```bash
+export BRIDGE_PORT=8081          # what the browser connects to
+export CHAT_TCP_HOST=localhost   # where ChatServer is running
+export CHAT_TCP_PORT=5050        # ChatServer's port
+```
+
+**How a message actually gets from the browser to MySQL:** `app.js` opens
+`new WebSocket(".../ws")` and sends the same command strings the terminal
+client sends (`LOGIN|name`, `JOIN|room`, `MSG|room|text`, ...) as WebSocket
+text frames. `WebSocketBridge` unwraps each frame's payload and writes it
+as a length-prefixed `Frame` to its own TCP connection to `ChatServer` —
+which is indistinguishable, from `ChatServer`'s point of view, from a
+terminal client. Responses flow back the same way in reverse. The frontend
+never talks to MySQL, and `ChatServer`/the DAOs never know a browser is
+involved.
+
+**UI design notes:** the interface leans into what this project actually
+is — a hand-built wire protocol — rather than imitating a generic chat app.
+Timestamps, sender names, and system notices render in a monospace face
+(protocol/metadata), while message text itself renders in a separate sans
+face (human content); that split is intentional, not decorative. There are
+no chat bubbles — messages are laid out like a log, with a left border
+accent (amber for your own messages, neutral for others') doing the work
+bubbles usually do.
+
+**Known simplification:** `WebSocketBridge`'s frame reader assumes every
+WebSocket message arrives unfragmented (`FIN=1`), which is how real
+browsers send anything this protocol produces (short text messages via a
+single `ws.send(...)` call). A message split across WebSocket continuation
+frames would be silently dropped rather than reassembled — noted in the
+code where it matters, and not worth the extra complexity for what this
+project sends.
+
 ## Design decisions
 
 - **Why raw sockets instead of Socket.IO/WebSockets:** the point of this
@@ -227,21 +303,32 @@ chatapp/
 ├── README.md
 ├── scripts/
 │   ├── run-server.sh
-│   └── run-client.sh
-└── src/main/java/com/chatapp/
-    ├── common/
-    │   ├── Frame.java          # length-prefixed framing (shared by server & client)
-    │   └── ChatMessage.java    # message DTO
-    ├── db/
-    │   ├── Database.java       # HikariCP pool init
-    │   ├── UserDao.java
-    │   ├── RoomDao.java
-    │   └── MessageDao.java
-    ├── server/
-    │   ├── ChatServer.java     # entry point, accept loop, thread pool
-    │   ├── ClientHandler.java  # per-connection protocol handling
-    │   ├── SessionManager.java # username -> handler
-    │   └── RoomRegistry.java   # room -> subscribed handlers
-    └── client/
-        └── ChatClient.java     # terminal client
+│   ├── run-client.sh
+│   └── windows/             # PowerShell equivalents (no Maven required)
+│       ├── compile.ps1
+│       ├── run-server.ps1
+│       └── run-client.ps1
+└── src/main/
+    ├── java/com/chatapp/
+    │   ├── common/
+    │   │   ├── Frame.java          # length-prefixed framing (shared by server & client)
+    │   │   └── ChatMessage.java    # message DTO
+    │   ├── db/
+    │   │   ├── Database.java       # HikariCP pool init
+    │   │   ├── UserDao.java
+    │   │   ├── RoomDao.java
+    │   │   └── MessageDao.java
+    │   ├── server/
+    │   │   ├── ChatServer.java     # entry point, accept loop, thread pool
+    │   │   ├── ClientHandler.java  # per-connection protocol handling
+    │   │   ├── SessionManager.java # username -> handler
+    │   │   └── RoomRegistry.java   # room -> subscribed handlers
+    │   ├── client/
+    │   │   └── ChatClient.java     # terminal client
+    │   └── bridge/
+    │       └── WebSocketBridge.java # WebSocket <-> TCP adapter + static file server
+    └── resources/web/              # the browser UI (bundled into the jar automatically)
+        ├── index.html
+        ├── style.css
+        └── app.js
 ```
