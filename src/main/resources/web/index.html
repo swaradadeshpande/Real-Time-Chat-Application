@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>chat // wire protocol client</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+  <!-- ============ CONNECT SCREEN ============ -->
+  <main class="screen screen--connect" id="connect-screen">
+    <div class="connect-card">
+      <div class="brand">
+        <span class="brand__mark">chat<span class="brand__slash">//</span></span>
+        <span class="brand__cursor" aria-hidden="true"></span>
+      </div>
+      <p class="brand__sub">a hand-framed TCP protocol, bridged over WebSocket</p>
+
+      <form id="connect-form" class="connect-form" autocomplete="off">
+        <label class="field">
+          <span class="field__label">username</span>
+          <input type="text" id="username-input" class="field__input" placeholder="e.g. swarada" maxlength="32" required />
+        </label>
+
+        <label class="field">
+          <span class="field__label">room</span>
+          <input type="text" id="room-input" class="field__input" placeholder="e.g. general" maxlength="32" required />
+        </label>
+
+        <button type="submit" class="btn btn--primary" id="connect-btn">connect</button>
+
+        <p class="status-line" id="connect-status" role="status" aria-live="polite"></p>
+      </form>
+    </div>
+  </main>
+
+  <!-- ============ CHAT SCREEN ============ -->
+  <main class="screen screen--chat" id="chat-screen" hidden>
+    <aside class="sidebar">
+      <div class="sidebar__section">
+        <div class="room-label" id="room-label">#room</div>
+        <div class="conn-status">
+          <span class="conn-dot" id="conn-dot"></span>
+          <span id="conn-text">connected</span>
+        </div>
+        <div class="member-count" id="member-count">1 online</div>
+      </div>
+
+      <div class="sidebar__section sidebar__section--grow">
+        <div class="sidebar__hint">
+          commands<br/>
+          <code>/history</code> reload recent messages<br/>
+          <code>/join &lt;room&gt;</code> switch rooms
+        </div>
+      </div>
+
+      <div class="sidebar__section">
+        <button type="button" class="btn btn--ghost" id="leave-btn">leave room</button>
+      </div>
+    </aside>
+
+    <section class="log-panel">
+      <div class="log" id="log" aria-live="polite"></div>
+
+      <form id="message-form" class="message-form" autocomplete="off">
+        <input type="text" id="message-input" class="message-input" placeholder="type a message and press enter" maxlength="1000" />
+        <button type="submit" class="btn btn--primary btn--send">send</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
